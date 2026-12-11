@@ -9,6 +9,7 @@ import { rejectStudent } from './_school.js'
 import { priceOf } from '../lib/catalog.js'
 import { ART_STYLE_PROMPTS, buildAvatarPrompt } from '../lib/avatarPrompt.js'
 import { safeDetail } from './_logSafe.js'
+import { TEXT_TO_IMAGE_MODEL, textToImageParams } from './_imageModel.js'
 
 const TOGETHER_API_URL = 'https://api.together.xyz/v1/images/generations'
 const AVATAR_LIMIT = 10 // per hour per IP
@@ -114,8 +115,8 @@ export default async function handler(req) {
     // higher-quality / pricier sibling, deferred unless quality demands it.
     const model = isPhotoMode
       ? 'black-forest-labs/FLUX.1-kontext-pro'
-      // FLUX.1-schnell left Together's serverless tier; see generate-image.js.
-      : 'black-forest-labs/FLUX.2-dev'
+      // Text-to-image model lives in api/_imageModel.js; see generate-image.js.
+      : TEXT_TO_IMAGE_MODEL
 
     const requestBody = isPhotoMode
       ? {
@@ -129,9 +130,8 @@ export default async function handler(req) {
         }
       : {
           model, prompt,
-          // FLUX.2-dev's default is ~28 steps; 4 was a FLUX.1-schnell leftover
-          // and produced under-cooked avatars.
-          width: 512, height: 512, steps: 28, n: 1,
+          // `steps` only for models that take it (FLUX.2-dev/flex: 28).
+          width: 512, height: 512, ...textToImageParams(model), n: 1,
           response_format: 'b64_json',
         }
 

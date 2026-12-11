@@ -13,12 +13,14 @@ const ANTHROPIC_PRICES = {
   'claude-opus-4-7':             { input: 1500, output: 7500 },   // $15.00 / $75.00 per 1M
 }
 
-// Together AI — per image. FLUX.2-dev is priced per image; kontext-pro per
+// Together AI — per image. FLUX.2-pro/dev are priced per image; kontext-pro per
 // megapixel ($0.04/MP), which at our 512x512 and 768x512 sizes is ~1-1.6 cents.
-// Source: Together's /v1/models pricing, checked 2026-09-26. Update when changed.
-// schnell and kontext-dev are kept only so historical usage rows still price.
+// Source: docs.together.ai/docs/serverless/models, checked 2026-12-11. Update when changed.
+// schnell, kontext-dev and FLUX.2-dev are kept only so historical usage rows still price.
 const TOGETHER_IMAGE_PRICES = {
-  'black-forest-labs/FLUX.2-dev':          1.5,  // ~$0.015/image
+  'black-forest-labs/FLUX.2-pro':          3,    // $0.03/image
+  'black-forest-labs/FLUX.2-flex':         3,    // $0.03/image
+  'black-forest-labs/FLUX.2-dev':          1.5,  // ~$0.015/image, retired from serverless 2027-01-04
   'black-forest-labs/FLUX.1-kontext-pro':  1.6,  // ~$0.04/MP x 0.39MP (768x512)
   'black-forest-labs/FLUX.1-schnell':      0.5,  // retired from serverless 2026-09
   'black-forest-labs/FLUX.1-kontext-dev':  3,    // retired from serverless 2026-09

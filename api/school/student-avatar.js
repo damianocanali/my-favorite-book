@@ -18,12 +18,13 @@ import { storeIllustration, isFetchableImage } from '../_imageStore.js'
 import { logUsage, estimateTogetherImageCostCents } from '../_usage.js'
 import { checkImage } from '../_aiGuard.js'
 import { safeDetail } from '../_logSafe.js'
+import { TEXT_TO_IMAGE_MODEL, textToImageParams } from '../_imageModel.js'
 
 const TOGETHER_API_URL = 'https://api.together.xyz/v1/images/generations'
 // Same serverless text-to-image model generate-avatar.js uses for its
 // feature-builder path (contrast its photo-cartoonify path, which this
 // endpoint has no equivalent of — teachers never upload a child's photo).
-const MODEL = 'black-forest-labs/FLUX.2-dev'
+const MODEL = TEXT_TO_IMAGE_MODEL
 
 export default async function handler(req) {
   const cors = handleCors(req)
@@ -107,9 +108,8 @@ export default async function handler(req) {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: MODEL, prompt,
-        // FLUX.2-dev's default is ~28 steps; 4 was a FLUX.1-schnell leftover
-        // and produced under-cooked avatars.
-        width: 512, height: 512, steps: 28, n: 1,
+        // `steps` only for models that take it (FLUX.2-dev/flex: 28).
+        width: 512, height: 512, ...textToImageParams(MODEL), n: 1,
         response_format: 'b64_json',
       }),
     })

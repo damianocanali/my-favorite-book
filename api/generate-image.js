@@ -6,6 +6,7 @@ import { storeIllustration } from './_imageStore.js'
 import { isStudent, rejectStudent, enforceStudentImageCap, refundStudentImage } from './_school.js'
 import { validateScenePayload, rawTextForModeration, moderationChunks, writeScene, buildFluxPrompt, SCENE_MODEL } from '../lib/imageScene.js'
 import { safeDetail } from './_logSafe.js'
+import { TEXT_TO_IMAGE_MODEL, textToImageParams } from './_imageModel.js'
 
 export const config = { runtime: 'edge' }
 
@@ -160,17 +161,16 @@ export default async function handler(req) {
       if (modErr) return modErr
     }
 
-    // Image edits go through FLUX.1-Kontext-Dev (purpose-built for editing
-    // an existing image with a text instruction). Falls back to FLUX.2-dev
-    // for plain generation. Edit cost is ~5× schnell — reflected in usage log.
+    // Image edits go through FLUX.1-kontext-pro (purpose-built for editing
+    // an existing image with a text instruction). Plain generation uses
+    // TEXT_TO_IMAGE_MODEL (api/_imageModel.js).
     const isEdit = Boolean(sourceImage)
     // Together removed FLUX.1-schnell and FLUX.1-kontext-dev from its serverless
-    // tier in September 2026; every call returned 400 model_not_available, which
-    // this endpoint surfaced as a 502. These are the serverless successors,
-    // verified against the same request shapes before switching.
+    // tier in September 2026, and retires FLUX.2-dev on 2027-01-04; a retired
+    // model returns 400 model_not_available, which this endpoint surfaces as a 502.
     const model = isEdit
       ? 'black-forest-labs/FLUX.1-kontext-pro'
-      : 'black-forest-labs/FLUX.2-dev'
+      : TEXT_TO_IMAGE_MODEL
 
     const body = isEdit
       ? {
@@ -191,15 +191,13 @@ export default async function handler(req) {
           prompt,
           width: 768,
           height: 512,
-          // FLUX.2-dev is a guidance-distilled dev model: ~28 steps is its
-          // default. 4 was a leftover from FLUX.1-schnell and produced
-          // under-cooked, smeary pictures.
-          steps: 28,
+          // `steps` only for models that take it (FLUX.2-dev/flex: 28).
+          ...textToImageParams(model),
           n: 1,
           response_format: 'b64_json',
         }
 
-    // 28 steps takes a while, but a hung upstream must not hold the
+    // Generation takes a while, but a hung upstream must not hold the
     // function open until the platform kills it.
     const controller = new AbortController()
     const togetherMs = Math.max(MIN_TOGETHER_MS, startedAt + REQUEST_DEADLINE_MS - IMAGE_MODERATION_RESERVE_MS - Date.now())

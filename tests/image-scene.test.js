@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { isOwnStoredIllustration } from '../api/_imageStore.js'
+import { TEXT_TO_IMAGE_MODEL, textToImageParams } from '../api/_imageModel.js'
 import {
   validateScenePayload, fallbackScene, charactersNamedIn, sceneWriterRequest,
   parseScene, writeScene, buildFluxPrompt, rawTextForModeration, moderationChunks, SCENE_MODEL, STYLE,
@@ -349,13 +350,15 @@ describe('POST /api/generate-image', () => {
   const textMods = () => of('moderations').filter((c) => typeof c.body.input === 'string')
   const imageMods = () => of('moderations').filter((c) => Array.isArray(c.body.input))
 
-  it('writes the scene server-side and sends FLUX.2-dev a prose-free prompt at 28 steps', async () => {
+  it('writes the scene server-side and sends the text-to-image model a prose-free prompt', async () => {
     const res = await post(page)
     expect(res.status).toBe(200)
     expect((await res.json()).image).toBe('https://img.example/p.png')
     const [flux] = of('api.together.xyz')
-    expect(flux.body.model).toBe('black-forest-labs/FLUX.2-dev')
-    expect(flux.body.steps).toBe(28)
+    expect(flux.body.model).toBe(TEXT_TO_IMAGE_MODEL)
+    expect(flux.body.model).not.toBe('black-forest-labs/FLUX.2-dev')
+    // FLUX.2-pro takes no `steps`; dev/flex would get 28.
+    expect(flux.body.steps).toBe(textToImageParams().steps)
     expect(flux.body.prompt).toMatch(/^A smiling president in a suit/)
     expect(flux.body.prompt).toContain(STYLE)
     expect(flux.body.prompt).not.toContain('Trump')
@@ -640,7 +643,7 @@ describe('POST /api/generate-image', () => {
     expect(of('api.anthropic.com')).toHaveLength(0)
     const [flux] = of('api.together.xyz')
     expect(flux.body.prompt).toBe('A fox in a forest. no text')
-    expect(flux.body.steps).toBe(28)
+    expect(flux.body.steps).toBe(textToImageParams().steps)
     expect(textMods()).toHaveLength(1)
     expect(imageMods()).toHaveLength(1)
   })
@@ -663,10 +666,22 @@ describe('isOwnStoredIllustration', () => {
   })
 })
 
-describe('FLUX.2-dev step count', () => {
-  it.each(['api/generate-image.js', 'api/generate-avatar.js', 'api/school/student-avatar.js'])('%s uses 28 steps, not the schnell-era 4', (f) => {
+describe('text-to-image model', () => {
+  it.each(['api/generate-image.js', 'api/generate-avatar.js', 'api/school/student-avatar.js'])('%s uses the shared model and step settings', (f) => {
     const src = readFileSync(f, 'utf8')
     expect(src).not.toMatch(/steps:\s*4\b/)
-    expect(src).toMatch(/steps:\s*28\b/)
+    expect(src).not.toContain("'black-forest-labs/FLUX.2-dev'")
+    expect(src).toContain('TEXT_TO_IMAGE_MODEL')
+    expect(src).toContain('textToImageParams(')
+  })
+
+  it('is not FLUX.2-dev, which leaves Together serverless on 2027-01-04', () => {
+    expect(TEXT_TO_IMAGE_MODEL).not.toBe('black-forest-labs/FLUX.2-dev')
+  })
+
+  it('sends steps only to models that take them', () => {
+    expect(textToImageParams('black-forest-labs/FLUX.2-pro')).toEqual({})
+    expect(textToImageParams('black-forest-labs/FLUX.2-flex')).toEqual({ steps: 28 })
+    expect(textToImageParams('black-forest-labs/FLUX.2-dev')).toEqual({ steps: 28 })
   })
 })
