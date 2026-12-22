@@ -88,6 +88,12 @@ export default async function handler(req) {
     success_url: `${origin}/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/pricing`,
     allow_promotion_codes: 'true',
+    // A 100%-off code makes the total due $0, and a "free" code that still
+    // demands a card isn't free: Stripe then skips the card. A normal checkout
+    // is unchanged (something is due, so the card is collected). Not for the
+    // teacher plan: its 14-day trial is also $0 due today, and that trial must
+    // keep collecting a card.
+    ...(planName === 'teacher' ? {} : { payment_method_collection: 'if_required' }),
     'phone_number_collection[enabled]': 'false',
   })
 

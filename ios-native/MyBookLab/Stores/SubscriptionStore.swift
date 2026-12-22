@@ -13,6 +13,7 @@
 //   refresh() — pulls latest customerInfo + offerings
 //   purchase(package:) — initiate IAP via StoreKit
 //   restore() — restore prior purchases (App Store requirement)
+//   syncRedeemedCode() / followCustomerInfo() — pick up an App Store offer code
 import Foundation
 import Observation
 import RevenueCat
@@ -170,6 +171,27 @@ final class SubscriptionStore {
         let result = try await Purchases.shared.purchase(package: package)
         if !result.userCancelled {
             self.customerInfo = result.customerInfo
+        }
+    }
+
+    /// After Apple's offer code sheet: hand the new transaction to RevenueCat
+    /// now rather than waiting for it to notice. A failure is harmless,
+    /// followCustomerInfo() still delivers it.
+    func syncRedeemedCode() async {
+        guard !isStudent else { return }
+        if let info = try? await Purchases.shared.syncPurchases() {
+            self.customerInfo = info
+        }
+    }
+
+    /// Keeps customerInfo current while the paywall is open. Runs until the
+    /// calling task is cancelled.
+    func followCustomerInfo() async {
+        guard !isStudent else { return }
+        for await info in Purchases.shared.customerInfoStream {
+            // A class account may have signed in since (see enterStudentMode).
+            guard !isStudent else { return }
+            self.customerInfo = info
         }
     }
 

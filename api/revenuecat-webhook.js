@@ -102,7 +102,7 @@ export default async function handler(req, ctx) {
       status: 200, headers: { 'Content-Type': 'application/json' },
     })
   }
-  const { type, app_user_id, product_id, expiration_at_ms, period_type, id: rcEventId, transaction_id } = event.event
+  const { type, app_user_id, product_id, expiration_at_ms, period_type, cancel_reason, id: rcEventId, transaction_id } = event.event
   // Stable dedup key for coin credits; falls back to a deterministic composite
   // if RC ever omits the event id.
   const eventId = rcEventId || transaction_id || `rc:${app_user_id}:${product_id}:${event.event?.purchased_at_ms ?? ''}`
@@ -137,6 +137,12 @@ export default async function handler(req, ctx) {
 
       case 'CANCELLATION':
       case 'EXPIRATION': {
+        // CANCELLATION usually means "auto-renew was turned off", not "access
+        // ended": the time already paid for (or given by a free offer code)
+        // still runs, and EXPIRATION arrives when it is over. Only a refund
+        // (CUSTOMER_SUPPORT) ends access at once. Dropping to free here cut a
+        // family off on the web while the iOS app still had them subscribed.
+        if (type === 'CANCELLATION' && cancel_reason !== 'CUSTOMER_SUPPORT') break
         await upsertSubscription(supabaseUrl, serviceKey, {
           user_id: userId,
           plan: 'free',

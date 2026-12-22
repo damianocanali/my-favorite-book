@@ -3,6 +3,7 @@
 // Terms of Use + Privacy Policy links — all mandatory for App Store
 // approval under guideline 3.1.2 (Subscriptions).
 import SwiftUI
+import StoreKit
 import RevenueCat
 
 struct PaywallView: View {
@@ -21,10 +22,12 @@ struct PaywallView: View {
     @State private var purchasing: String?
     @State private var error: String?
     @State private var confettiTrigger = 0
-    // Grown-up check before a subscription purchase. `pendingPackage`
-    // holds the tapped plan until the gate is solved.
+    // Grown-up check before a subscription purchase or a code. `pending`
+    // holds what was tapped until the gate is solved.
+    private enum GatedAction { case buy(Package), redeemCode }
     @State private var showParentalGate = false
-    @State private var pendingPackage: Package?
+    @State private var pending: GatedAction?
+    @State private var showCodeRedemption = false
 
     var body: some View {
         // Every entry point is hidden from a class account; this is the
@@ -86,6 +89,14 @@ struct PaywallView: View {
                     }
                     .foregroundStyle(.white.opacity(0.7))
                     .padding(.top, 4)
+
+                    Button {
+                        pending = .redeemCode
+                        showParentalGate = true
+                    } label: {
+                        Text(AppText("paywall.redeem_code", defaultValue: "Redeem a code"))
+                    }
+                    .foregroundStyle(.white.opacity(0.7))
                 }
                 .padding(.bottom, 32)
                 .padding(.top, 12)
@@ -98,11 +109,39 @@ struct PaywallView: View {
         }
         .toolbarBackground(.hidden, for: .navigationBar)
         .parentalGate(isPresented: $showParentalGate) {
-            guard let pkg = pendingPackage else { return }
-            pendingPackage = nil
-            Task { await purchase(pkg) }
+            let action = pending
+            pending = nil
+            switch action {
+            case .buy(let pkg)?:
+                Task { await purchase(pkg) }
+            case .redeemCode?:
+                // The gate is itself a sheet and has to be gone before
+                // Apple's can come up.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    showCodeRedemption = true
+                }
+            case nil:
+                break
+            }
+        }
+        // Apple's own sheet, the only way an app may accept a code that
+        // unlocks a subscription (Guideline 3.1.1). Codes are created in App
+        // Store Connect: docs/runbooks/promo-codes.md.
+        .offerCodeRedemption(isPresented: $showCodeRedemption) { result in
+            switch result {
+            case .success:
+                Task { await subs.syncRedeemedCode() }
+            case .failure(let failure):
+                // Closing the sheet without a code is not an error.
+                if case .userCancelled? = failure as? StoreKit.StoreKitError { return }
+                self.error = failure.localizedDescription
+            }
         }
         .task { await subs.refresh() }
+        // A redeemed code reaches RevenueCat a moment after the sheet closes,
+        // so listen for it: isPaid then flips and the paywall dismisses.
+        .task { await subs.followCustomerInfo() }
         .onChange(of: subs.isPaid) { _, paid in
             if paid { dismiss() }
         }
@@ -184,7 +223,7 @@ struct PaywallView: View {
         let savings = isBest ? "Best value" : nil
 
         return Button {
-            pendingPackage = package
+            pending = .buy(package)
             showParentalGate = true
         } label: {
             VStack(alignment: .leading, spacing: 6) {
