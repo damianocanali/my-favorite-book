@@ -16400,6 +16400,23 @@
         }
       }
     },
+    "paywall.redeem_code": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Redeem a code"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riscatta un codice"
+          }
+        }
+      }
+    },
     "story_buddy.give_ideas": {
       "extractionState": "extracted_with_value",
       "localizations": {

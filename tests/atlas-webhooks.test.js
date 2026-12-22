@@ -93,6 +93,11 @@ describe('Stripe webhook → Atlas', () => {
     expect(redeemed()).toHaveLength(1)
     expect(row().payment_ref).toBe('in_2')
   })
+  it('a 100%-off code is not a payment', async () => {
+    await stripeHook('checkout.session.completed', session({ amount_total: 0 }))
+    await stripeHook('invoice.paid', invoice({ amount_paid: 0 }))
+    expect(redeemed()).toHaveLength(0)
+  })
   it('an ordinary renewal (no trial) is not a first payment', async () => {
     stripeObjects['subscriptions/sub_1'] = { id: 'sub_1', created: 1, trial_end: null, metadata: { user_id: USER, plan: 'family' }, items: { data: [] } }
     await stripeHook('invoice.paid', invoice({ billing_reason: 'subscription_cycle' }))
@@ -186,6 +191,12 @@ describe('RevenueCat webhook → Atlas', () => {
     await rcHook({ type: 'INITIAL_PURCHASE', period_type: 'TRIAL' })
     expect(redeemed()).toHaveLength(0)
     await rcHook({ type: 'RENEWAL', period_type: 'NORMAL', is_trial_conversion: true, transaction_id: 'tx_2' })
+    expect(redeemed()).toHaveLength(1)
+  })
+  it('a free App Store offer code (price 0) does not report; a paid one does', async () => {
+    await rcHook({ type: 'INITIAL_PURCHASE', period_type: 'NORMAL', price: 0 })
+    expect(redeemed()).toHaveLength(0)
+    await rcHook({ type: 'INITIAL_PURCHASE', period_type: 'NORMAL', price: 5.89 })
     expect(redeemed()).toHaveLength(1)
   })
   it('a plain renewal is not a first payment', async () => {
