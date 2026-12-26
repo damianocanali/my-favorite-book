@@ -58,6 +58,7 @@ export default async function handler(req) {
   }
 
   if (!imageKeyConfigured()) {
+    console.error('[generate-avatar] OPENAI_API_KEY is not set in this environment')
     return new Response(JSON.stringify({ error: 'API key not configured' }), {
       status: 500, headers: withCors({ 'Content-Type': 'application/json' }, req),
     })

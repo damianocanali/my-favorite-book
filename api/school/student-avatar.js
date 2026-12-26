@@ -89,7 +89,10 @@ export default async function handler(req) {
     const meterErr = await bumpStudentImage(studentId, req)
     if (meterErr) return meterErr
 
-    if (!imageKeyConfigured()) return json(req, 500, { error: 'API key not configured', code: 'upstream' })
+    if (!imageKeyConfigured()) {
+      console.error('[school/student-avatar] OPENAI_API_KEY is not set in this environment')
+      return json(req, 500, { error: 'API key not configured', code: 'upstream' })
+    }
 
     // All art styles are allowed for a class account — the school paid for
     // the license, so there's no per-style ownership to check (contrast
