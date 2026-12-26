@@ -2,7 +2,7 @@
 -- Schema baseline for My Book Lab (privacy review §7 item 24).
 --
 -- Part 1: tables created in the Supabase dashboard, RECONSTRUCTED from code.
--- Part 2: supabase-migrations/*.sql in apply order (001_published_books.sql … 035_atlas_referrals.sql).
+-- Part 2: supabase-migrations/*.sql in apply order (001_published_books.sql … 036_usage_log_openai.sql).
 --
 -- TO BE REPLACED by a real `supabase db dump --schema-only` (owner action).
 -- tests/rls-baseline.test.js fails if any table created here lacks
@@ -3402,3 +3402,16 @@ create index if not exists atlas_referral_codes_expires_idx on public.atlas_refe
 
 alter table public.atlas_referral_codes enable row level security;
 revoke all on public.atlas_referral_codes from anon, authenticated;
+
+
+-- ════════ supabase-migrations/036_usage_log_openai.sql ════════
+-- Pictures move from Together to OpenAI (api/_imageModel.js), so usage_log
+-- must accept service = 'openai'. 'together' stays: old rows keep it.
+--
+-- Write-only here: NOT applied. Apply BEFORE the code goes live. Idempotent:
+-- safe to re-run. Until it is applied pictures still work, but their cost
+-- rows are refused and the admin cost page misses them.
+
+alter table public.usage_log drop constraint if exists usage_log_service_check;
+alter table public.usage_log add constraint usage_log_service_check
+  check (service in ('anthropic', 'together', 'openai'));

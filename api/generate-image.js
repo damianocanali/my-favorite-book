@@ -1,27 +1,26 @@
 import { checkRateLimit, handleCors, withCors } from './_rateLimit.js'
-import { logUsage, estimateTogetherImageCostCents, estimateAnthropicCostCents } from './_usage.js'
-import { requireUser, validatePrompt, validateSourceImage, moderatePrompt, moderateImage, enforceDailyCap, IMAGE_MODERATION_TIMEOUT_MS } from './_aiGuard.js'
+import { logUsage, estimateAnthropicCostCents } from './_usage.js'
+import { requireUser, validatePrompt, validateSourceImage, moderatePrompt, moderateImage, imageFlagged, enforceDailyCap, IMAGE_MODERATION_TIMEOUT_MS } from './_aiGuard.js'
 import { classifyAttestation, dailyCapFor, hourlyLimitFor } from './_appAttest.js'
 import { storeIllustration } from './_imageStore.js'
 import { isStudent, rejectStudent, enforceStudentImageCap, refundStudentImage } from './_school.js'
 import { validateScenePayload, rawTextForModeration, moderationChunks, writeScene, buildFluxPrompt, SCENE_MODEL } from '../lib/imageScene.js'
 import { safeDetail } from './_logSafe.js'
-import { TEXT_TO_IMAGE_MODEL, textToImageParams } from './_imageModel.js'
+import { drawPicture, imageKeyConfigured, IMAGE_SERVICE } from './_imageModel.js'
 
 export const config = { runtime: 'edge' }
 
-const TOGETHER_API_URL = 'https://api.together.xyz/v1/images/generations'
 const IMAGE_GEN_LIMIT = 20 // requests per hour per IP
 // The whole request stays under ~23 s (Vercel edge functions must start
-// responding within 25 s). Together gets whatever is left, but at least 5 s.
+// responding within 25 s). The picture model gets whatever is left, but at least 5 s.
 const REQUEST_DEADLINE_MS = 23_000
-const MIN_TOGETHER_MS = 5_000
+const MIN_DRAW_MS = 5_000
 // The finished picture is screened before it is stored (review §7 item 11).
-// That check runs AFTER Together, so its time is held back from Together's
+// That check runs AFTER the drawing, so its time is held back from the model's
 // share of the deadline; it gets whatever is left, at least 1 s, at most
 // IMAGE_MODERATION_TIMEOUT_MS.
 const IMAGE_MODERATION_RESERVE_MS = 3_000
-// The check always gets at least the reserve, even if Together ran long.
+// The check always gets at least the reserve, even if the drawing ran long.
 const MIN_IMAGE_MODERATION_MS = IMAGE_MODERATION_RESERVE_MS
 
 export default async function handler(req) {
@@ -67,8 +66,7 @@ export default async function handler(req) {
     )
   }
 
-  const apiKey = process.env.TOGETHER_API_KEY
-  if (!apiKey) {
+  if (!imageKeyConfigured()) {
     return new Response(JSON.stringify({ error: 'API key not configured' }), {
       status: 500,
       headers: withCors({ 'Content-Type': 'application/json' }, req),
@@ -76,7 +74,7 @@ export default async function handler(req) {
   }
 
   try {
-    const { sourceImage, strength } = payload
+    const { sourceImage } = payload
 
     // A class account never uploads a photo of a child to a model — no
     // consent chain for that image exists on this account type (same guard
@@ -146,7 +144,7 @@ export default async function handler(req) {
       }
       if (!written.scene) {
         // Only an edit gets here: its fallback would have to carry the
-        // child's own words, so we refuse rather than send them to FLUX.
+        // child's own words, so we refuse rather than send them to the image model.
         return new Response(
           JSON.stringify({ error: "We couldn't change the picture just now. Please try again in a moment.", code: 'scene_unavailable' }),
           { status: 503, headers: withCors({ 'Content-Type': 'application/json' }, req) }
@@ -161,61 +159,20 @@ export default async function handler(req) {
       if (modErr) return modErr
     }
 
-    // Image edits go through FLUX.1-kontext-pro (purpose-built for editing
-    // an existing image with a text instruction). Plain generation uses
-    // TEXT_TO_IMAGE_MODEL (api/_imageModel.js).
+    // The model, its size and its quality live in api/_imageModel.js.
     const isEdit = Boolean(sourceImage)
-    // Together removed FLUX.1-schnell and FLUX.1-kontext-dev from its serverless
-    // tier in September 2026, and retires FLUX.2-dev on 2027-01-04; a retired
-    // model returns 400 model_not_available, which this endpoint surfaces as a 502.
-    const model = isEdit
-      ? 'black-forest-labs/FLUX.1-kontext-pro'
-      : TEXT_TO_IMAGE_MODEL
-
-    const body = isEdit
-      ? {
-          model,
-          prompt,
-          image_url: sourceImage,
-          // 0.0 = identical to source; 1.0 = full regen. ~0.55 keeps composition
-          // while letting the instruction take effect.
-          strength: typeof strength === 'number' ? strength : 0.55,
-          width: 768,
-          height: 512,
-          steps: 12,
-          n: 1,
-          response_format: 'b64_json',
-        }
-      : {
-          model,
-          prompt,
-          width: 768,
-          height: 512,
-          // `steps` only for models that take it (FLUX.2-dev/flex: 28).
-          ...textToImageParams(model),
-          n: 1,
-          response_format: 'b64_json',
-        }
 
     // Generation takes a while, but a hung upstream must not hold the
     // function open until the platform kills it.
     const controller = new AbortController()
-    const togetherMs = Math.max(MIN_TOGETHER_MS, startedAt + REQUEST_DEADLINE_MS - IMAGE_MODERATION_RESERVE_MS - Date.now())
-    const timer = setTimeout(() => controller.abort(), togetherMs)
-    let response
+    const drawMs = Math.max(MIN_DRAW_MS, startedAt + REQUEST_DEADLINE_MS - IMAGE_MODERATION_RESERVE_MS - Date.now())
+    const timer = setTimeout(() => controller.abort(), drawMs)
+    let drawn
     try {
-      response = await fetch(TOGETHER_API_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      })
+      drawn = await drawPicture({ prompt, shape: 'page', sourceImage, signal: controller.signal })
     } catch (e) {
       if (e?.name !== 'AbortError') throw e
-      console.error('[generate-image] Together timed out')
+      console.error('[generate-image] picture model timed out')
       return new Response(
         JSON.stringify({ error: 'Image generation took too long. Please try again.', code: 'timeout' }),
         { status: 504, headers: withCors({ 'Content-Type': 'application/json' }, req) }
@@ -224,17 +181,17 @@ export default async function handler(req) {
       clearTimeout(timer)
     }
 
-    if (!response.ok) {
-      const detail = await response.text().catch(() => '')
-      console.error('[generate-image] Together error', response.status, safeDetail(detail))
+    if (!drawn.ok) {
+      console.error('[generate-image] picture model error', drawn.status, safeDetail(drawn.detail))
+      // The model's own safety check said no: ask for different words.
+      if (drawn.blocked) return imageFlagged(req)
       return new Response(
         JSON.stringify({ error: 'Image generation failed. Please try again.' }),
         { status: 502, headers: withCors({ 'Content-Type': 'application/json' }, req) }
       )
     }
 
-    const data = await response.json()
-    const b64 = data.data?.[0]?.b64_json
+    const { b64 } = drawn
     if (!b64) {
       return new Response(JSON.stringify({ error: 'No image data returned' }), {
         status: 500,
@@ -243,11 +200,11 @@ export default async function handler(req) {
     }
 
     logUsage({
-      service: 'together',
+      service: IMAGE_SERVICE,
       feature: isEdit ? 'edit_image' : 'generate_image',
-      model,
+      model: drawn.model,
       images: 1,
-      cost_cents: estimateTogetherImageCostCents({ model, images: 1 }),
+      cost_cents: drawn.costCents,
     })
 
     // Screen the finished picture before it is stored or shown. Flagged →

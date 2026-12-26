@@ -10,6 +10,8 @@ const USER = { id: 'user-1', app_metadata: {} }
 
 beforeEach(() => {
   vi.resetModules()
+  // verifyJwt answers 503 without it, whatever the machine's own env holds.
+  process.env.SUPABASE_ANON_KEY = 'anon-stub'
 })
 
 const FIXED_FEATURES = {
@@ -34,7 +36,7 @@ describe('generate-avatar text-to-image prompt (pinned)', () => {
     globalThis.fetch = vi.fn(async (url, init = {}) => {
       const u = String(url)
       if (u.endsWith('/auth/v1/user')) return new Response(JSON.stringify(USER))
-      if (u.includes('together.xyz')) {
+      if (u.includes('/v1/images/')) {
         capturedBody = JSON.parse(init.body)
         return new Response(JSON.stringify({ data: [{ b64_json: 'AAAA' }] }))
       }
@@ -61,7 +63,7 @@ describe('generate-avatar output moderation (review §7 item 11)', () => {
       const u = String(url)
       seen.push(u)
       if (u.endsWith('/auth/v1/user')) return new Response(JSON.stringify(USER))
-      if (u.includes('together.xyz')) return new Response(JSON.stringify({ data: [{ b64_json: 'AAAA' }] }))
+      if (u.includes('/v1/images/')) return new Response(JSON.stringify({ data: [{ b64_json: 'AAAA' }] }))
       if (u.includes('moderations')) {
         const input = JSON.parse(init.body).input
         return new Response(JSON.stringify({ results: [{ flagged: Array.isArray(input) }] }))
@@ -139,5 +141,25 @@ describe('lib/avatarPrompt.js', () => {
       const { isValidArtStyle } = await import('../lib/avatarPrompt.js')
       expect(isValidArtStyle('photorealistic')).toBe(false)
     })
+  })
+})
+
+describe('photo avatars are paused', () => {
+  it('refuses a photo before any cap or model call, so it is sent nowhere', async () => {
+    process.env.OPENAI_API_KEY = 'openai'
+    const seen = []
+    globalThis.fetch = vi.fn(async (url) => {
+      seen.push(String(url))
+      return new Response(JSON.stringify(String(url).endsWith('/auth/v1/user') ? USER : []))
+    })
+    const { default: handler } = await import('../api/generate-avatar.js')
+    const res = await handler(new Request('https://app.test/api/generate-avatar', {
+      method: 'POST',
+      headers: { authorization: 'Bearer jwt', 'content-type': 'application/json' },
+      body: JSON.stringify({ sourceImage: 'data:image/jpeg;base64,AAAA', artStyle: 'cartoon' }),
+    }))
+    expect(res.status).toBe(503)
+    expect((await res.json()).code).toBe('photo_avatar_off')
+    expect(seen.some((u) => /images|moderations|bump_generation/.test(u))).toBe(false)
   })
 })

@@ -279,13 +279,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Together AI draws the pictures from that written scene description. If you use a photo avatar, the photo you choose is also sent to Together AI to turn it into a cartoon; we don't keep the photo."
+            "value": "OpenAI draws the pictures from that written scene description."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Together AI disegna le immagini a partire da quella descrizione della scena. Se usi un avatar da foto, anche la foto che scegli viene inviata a Together AI per trasformarla in un cartone animato; non conserviamo la foto."
+            "value": "OpenAI disegna le immagini a partire da quella descrizione della scena."
           }
         }
       }

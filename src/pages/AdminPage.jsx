@@ -52,7 +52,11 @@ const FEATURE_LABELS = {
 const SERVICE_LABELS = {
   anthropic: 'Anthropic',
   together: 'Together AI',
+  openai: 'OpenAI',
 }
+
+// Pictures were drawn by Together until January 2027 and by OpenAI since.
+const pictureCents = (day) => (day.together ?? 0) + (day.openai ?? 0)
 
 function fmt(cents) {
   return `$${(cents / 100).toFixed(2)}`
@@ -109,7 +113,7 @@ export default function AdminPage() {
 
   const days = Object.keys(data?.byDay ?? {}).sort()
   const maxDailyCents = days.reduce((m, d) => {
-    const sum = (data.byDay[d].anthropic ?? 0) + (data.byDay[d].together ?? 0)
+    const sum = (data.byDay[d].anthropic ?? 0) + pictureCents(data.byDay[d])
     return Math.max(m, sum)
   }, 0)
 
@@ -171,9 +175,9 @@ export default function AdminPage() {
                 <p className="text-xs text-galaxy-text-muted mt-1">Claude API</p>
               </div>
               <div className="glass rounded-xl p-5 border border-galaxy-text-muted/10">
-                <p className="text-xs uppercase tracking-wide text-galaxy-text-muted mb-1">Together AI</p>
-                <p className="font-heading text-3xl font-bold">{fmt(data.totals.together ?? 0)}</p>
-                <p className="text-xs text-galaxy-text-muted mt-1">FLUX images</p>
+                <p className="text-xs uppercase tracking-wide text-galaxy-text-muted mb-1">Pictures</p>
+                <p className="font-heading text-3xl font-bold">{fmt(pictureCents(data.totals))}</p>
+                <p className="text-xs text-galaxy-text-muted mt-1">OpenAI (Together before Jan 2027)</p>
               </div>
             </section>
 
@@ -219,7 +223,7 @@ export default function AdminPage() {
                   <div className="space-y-1.5">
                     {days.slice().reverse().map((d) => {
                       const a = data.byDay[d].anthropic ?? 0
-                      const t = data.byDay[d].together ?? 0
+                      const t = pictureCents(data.byDay[d])
                       const sum = a + t
                       const widthPct = maxDailyCents > 0 ? (sum / maxDailyCents) * 100 : 0
                       const aPct = sum > 0 ? (a / sum) * 100 : 0
@@ -235,7 +239,7 @@ export default function AdminPage() {
                             <div
                               className="h-full bg-cyan-500/60"
                               style={{ width: `${widthPct * ((100 - aPct) / 100)}%` }}
-                              title={`Together ${fmt(t)}`}
+                              title={`Pictures ${fmt(t)}`}
                             />
                           </div>
                           <span className="w-16 text-right font-mono">{fmt(sum)}</span>
@@ -251,7 +255,7 @@ export default function AdminPage() {
                   </span>
                   <span className="flex items-center gap-1">
                     <span className="inline-block w-3 h-3 rounded-sm bg-cyan-500/60"></span>
-                    Together
+                    Pictures
                   </span>
                 </div>
               </div>

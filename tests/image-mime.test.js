@@ -29,9 +29,3 @@ describe('checkImage labels the data URL from the bytes', () => {
     expect(sent.input[0].image_url.url).toBe(url)
   })
 })
-
-describe('no output_format is sent to Together (byte sniffing labels the type)', () => {
-  it.each(['api/generate-image.js', 'api/generate-avatar.js', 'api/school/student-avatar.js'])('%s', (f) => {
-    expect(readFileSync(f, 'utf8')).not.toContain('output_format')
-  })
-})

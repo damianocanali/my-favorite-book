@@ -12,7 +12,7 @@ beforeEach(() => {
   process.env.SUPABASE_URL = URL_
   process.env.SUPABASE_ANON_KEY = 'anon'
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service'
-  process.env.TOGETHER_API_KEY = 'test-together-key'
+  process.env.OPENAI_API_KEY = 'test-openai-key'
   process.env.OPENAI_API_KEY = 'test-openai-key'
 })
 
@@ -73,8 +73,8 @@ const FEATURES = {
   hat: 'none', accessory: 'none', expression: 'happy smiling',
 }
 
-const togetherRoute = (b64 = 'AAAA') => ({
-  method: 'POST', match: 'together.xyz', reply: { body: { data: [{ b64_json: b64 }] } },
+const pictureRoute = (b64 = 'AAAA') => ({
+  method: 'POST', match: '/v1/images/', reply: { body: { data: [{ b64_json: b64 }] } },
 })
 const allowanceRoute = (allowed = true) => ({
   method: 'POST', match: '/rest/v1/rpc/school_bump_image', reply: { body: allowed },
@@ -82,7 +82,7 @@ const allowanceRoute = (allowed = true) => ({
 const inventoryUpsertRoute = () => ({ method: 'POST', match: '/rest/v1/user_inventory', reply: { body: [] } })
 
 describe('POST /api/school/student-avatar — class ownership', () => {
-  it('returns 404 class_not_found for a non-owner, without querying class_students, the meter, or Together', async () => {
+  it('returns 404 class_not_found for a non-owner, without querying class_students, the meter, or the picture model', async () => {
     const log = mockSupabase({
       user: TEACHER,
       routes: [{ method: 'GET', match: '/rest/v1/classrooms', reply: { body: [] } }],
@@ -93,7 +93,7 @@ describe('POST /api/school/student-avatar — class ownership', () => {
     expect((await res.json()).code).toBe('class_not_found')
     expect(log.some((l) => l.url.includes('/rest/v1/class_students'))).toBe(false)
     expect(log.some((l) => l.url.includes('school_bump_image'))).toBe(false)
-    expect(log.some((l) => l.url.includes('together.xyz'))).toBe(false)
+    expect(log.some((l) => l.url.includes('/v1/images/'))).toBe(false)
   })
 
   it('returns 403 student_forbidden for a student JWT', async () => {
@@ -114,7 +114,7 @@ describe('POST /api/school/student-avatar — student scoping', () => {
     expect((await res.json()).code).toBe('student_not_found')
   })
 
-  it('returns 404 student_not_found for a removed student, without metering or calling Together', async () => {
+  it('returns 404 student_not_found for a removed student, without metering or calling the picture model', async () => {
     const log = mockSupabase({
       user: TEACHER,
       routes: [classroomRoute, studentRoute([studentRow({ status: 'removed' })])],
@@ -124,12 +124,12 @@ describe('POST /api/school/student-avatar — student scoping', () => {
     expect(res.status).toBe(404)
     expect((await res.json()).code).toBe('student_not_found')
     expect(log.some((l) => l.url.includes('school_bump_image'))).toBe(false)
-    expect(log.some((l) => l.url.includes('together.xyz'))).toBe(false)
+    expect(log.some((l) => l.url.includes('/v1/images/'))).toBe(false)
   })
 })
 
 describe('POST /api/school/student-avatar — feature validation', () => {
-  it('returns 400 bad_request for a feature value outside the allowed catalog, without metering or calling Together', async () => {
+  it('returns 400 bad_request for a feature value outside the allowed catalog, without metering or calling the picture model', async () => {
     const log = mockSupabase({ user: TEACHER, routes: [classroomRoute, studentRoute([studentRow()])] })
     const { default: handler } = await import('../api/school/student-avatar.js')
     const res = await handler(
@@ -138,7 +138,7 @@ describe('POST /api/school/student-avatar — feature validation', () => {
     expect(res.status).toBe(400)
     expect((await res.json()).code).toBe('bad_request')
     expect(log.some((l) => l.url.includes('school_bump_image'))).toBe(false)
-    expect(log.some((l) => l.url.includes('together.xyz'))).toBe(false)
+    expect(log.some((l) => l.url.includes('/v1/images/'))).toBe(false)
   })
 
   it('returns 400 bad_request for an unknown artStyle', async () => {
@@ -154,7 +154,7 @@ describe('POST /api/school/student-avatar — feature validation', () => {
       user: TEACHER,
       routes: [
         classroomRoute, studentRoute([studentRow()]),
-        allowanceRoute(true), togetherRoute(), inventoryUpsertRoute(),
+        allowanceRoute(true), pictureRoute(), inventoryUpsertRoute(),
       ],
     })
     const { default: handler } = await import('../api/school/student-avatar.js')
@@ -166,7 +166,7 @@ describe('POST /api/school/student-avatar — feature validation', () => {
 })
 
 describe('POST /api/school/student-avatar — class image allowance', () => {
-  it('returns 429 class_image_limit when the allowance is used up, without calling Together', async () => {
+  it('returns 429 class_image_limit when the allowance is used up, without calling the picture model', async () => {
     const log = mockSupabase({
       user: TEACHER,
       routes: [classroomRoute, studentRoute([studentRow()]), allowanceRoute(false)],
@@ -175,10 +175,10 @@ describe('POST /api/school/student-avatar — class image allowance', () => {
     const res = await handler(postReq({ classId: CLASS_ID, studentId: STUDENT_ID, features: FEATURES }))
     expect(res.status).toBe(429)
     expect((await res.json()).code).toBe('class_image_limit')
-    expect(log.some((l) => l.url.includes('together.xyz'))).toBe(false)
+    expect(log.some((l) => l.url.includes('/v1/images/'))).toBe(false)
   })
 
-  it('returns 503 upstream (fail closed) when the allowance RPC errors, without calling Together', async () => {
+  it('returns 503 upstream (fail closed) when the allowance RPC errors, without calling the picture model', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const log = mockSupabase({
       user: TEACHER,
@@ -191,21 +191,21 @@ describe('POST /api/school/student-avatar — class image allowance', () => {
     const res = await handler(postReq({ classId: CLASS_ID, studentId: STUDENT_ID, features: FEATURES }))
     expect(res.status).toBe(503)
     expect((await res.json()).code).toBe('upstream')
-    expect(log.some((l) => l.url.includes('together.xyz'))).toBe(false)
+    expect(log.some((l) => l.url.includes('/v1/images/'))).toBe(false)
     errSpy.mockRestore()
   })
 
-  it('meters BEFORE calling Together', async () => {
+  it('meters BEFORE calling the picture model', async () => {
     const log = mockSupabase({
       user: TEACHER,
-      routes: [classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), togetherRoute(), inventoryUpsertRoute()],
+      routes: [classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), pictureRoute(), inventoryUpsertRoute()],
     })
     const { default: handler } = await import('../api/school/student-avatar.js')
     await handler(postReq({ classId: CLASS_ID, studentId: STUDENT_ID, features: FEATURES }))
     const meterIdx = log.findIndex((l) => l.url.includes('school_bump_image'))
-    const togetherIdx = log.findIndex((l) => l.url.includes('together.xyz'))
+    const pictureIdx = log.findIndex((l) => l.url.includes('/v1/images/'))
     expect(meterIdx).toBeGreaterThanOrEqual(0)
-    expect(togetherIdx).toBeGreaterThan(meterIdx)
+    expect(pictureIdx).toBeGreaterThan(meterIdx)
   })
 })
 
@@ -213,7 +213,7 @@ describe('POST /api/school/student-avatar — happy path', () => {
   it('stores the illustration under the STUDENT auth id and upserts user_inventory for that id, never the teacher\'s', async () => {
     const log = mockSupabase({
       user: TEACHER,
-      routes: [classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), togetherRoute('BASE64DATA'), inventoryUpsertRoute()],
+      routes: [classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), pictureRoute('BASE64DATA'), inventoryUpsertRoute()],
     })
     const { default: handler } = await import('../api/school/student-avatar.js')
     const res = await handler(postReq({ classId: CLASS_ID, studentId: STUDENT_ID, features: FEATURES, artStyle: 'cartoon' }))
@@ -237,7 +237,7 @@ describe('POST /api/school/student-avatar — happy path', () => {
     const log = mockSupabase({
       user: TEACHER,
       routes: [
-        classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), togetherRoute('BASE64DATA'),
+        classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), pictureRoute('BASE64DATA'),
         // storeIllustration's upload fails -> it falls back to a data: URI.
         { method: 'POST', match: '/storage/v1/object/', reply: { status: 500, body: { message: 'storage down' } } },
       ],
@@ -257,7 +257,7 @@ describe('POST /api/school/student-avatar — happy path', () => {
     const log = mockSupabase({
       user: TEACHER,
       routes: [
-        classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), togetherRoute('BASE64DATA'),
+        classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), pictureRoute('BASE64DATA'),
         { method: 'POST', match: 'api.openai.com/v1/moderations', reply: { body: { results: [{ flagged: true }] } } },
       ],
     })
@@ -278,7 +278,7 @@ describe('POST /api/school/student-avatar — happy path', () => {
     const log = mockSupabase({
       user: TEACHER,
       routes: [
-        classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), togetherRoute('BASE64DATA'),
+        classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), pictureRoute('BASE64DATA'),
         { method: 'POST', match: 'api.openai.com/v1/moderations', reply: { status: 500, body: {} } },
       ],
     })
@@ -295,7 +295,7 @@ describe('POST /api/school/student-avatar — happy path', () => {
   it('rate limits POST at 60/hour per teacher', async () => {
     mockSupabase({
       user: TEACHER,
-      routes: [classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), togetherRoute(), inventoryUpsertRoute()],
+      routes: [classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), pictureRoute(), inventoryUpsertRoute()],
     })
     const { default: handler } = await import('../api/school/student-avatar.js')
     let last
@@ -310,7 +310,7 @@ describe('POST /api/school/student-avatar — happy path', () => {
     mockSupabase({
       user: TEACHER,
       routes: [
-        classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), togetherRoute(), inventoryUpsertRoute(),
+        classroomRoute, studentRoute([studentRow()]), allowanceRoute(true), pictureRoute(), inventoryUpsertRoute(),
         { method: 'GET', match: '/rest/v1/user_inventory', reply: { body: [] } },
       ],
     })

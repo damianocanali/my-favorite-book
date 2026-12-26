@@ -1,5 +1,5 @@
 // Helper for logging paid-provider API calls into the `usage_log` table.
-// All API endpoints that hit Anthropic or Together AI should call logUsage
+// All API endpoints that hit Anthropic or OpenAI images should call logUsage
 // after a successful response so the owner cost dashboard has real data.
 //
 // Pricing is HARDCODED here; update when providers change rates. These are
@@ -13,20 +13,12 @@ const ANTHROPIC_PRICES = {
   'claude-opus-4-7':             { input: 1500, output: 7500 },   // $15.00 / $75.00 per 1M
 }
 
-// Together AI — per image. FLUX.2-pro/dev are priced per image; kontext-pro per
-// megapixel ($0.04/MP), which at our 512x512 and 768x512 sizes is ~1-1.6 cents.
-// Source: docs.together.ai/docs/serverless/models, checked 2026-12-11. Update when changed.
-// schnell, kontext-dev and FLUX.2-dev are kept only so historical usage rows still price.
-const TOGETHER_IMAGE_PRICES = {
-  'black-forest-labs/FLUX.2-pro':          3,    // $0.03/image
-  'black-forest-labs/FLUX.2-flex':         3,    // $0.03/image
-  'black-forest-labs/FLUX.2-dev':          1.5,  // ~$0.015/image, retired from serverless 2027-01-04
-  'black-forest-labs/FLUX.1-kontext-pro':  1.6,  // ~$0.04/MP x 0.39MP (768x512)
-  'black-forest-labs/FLUX.1-schnell':      0.5,  // retired from serverless 2026-09
-  'black-forest-labs/FLUX.1-kontext-dev':  3,    // retired from serverless 2026-09
-  'black-forest-labs/FLUX.1-dev':          2.5,
-  'black-forest-labs/FLUX.1-pro':          5,
-}
+// OpenAI images — per 1M tokens, USD cents. Same rates for gpt-image-2.5 and
+// 2.6 (flare and sunburst). Source: developers.openai.com/api/docs/pricing,
+// checked 2026-12-26. Update when changed.
+const OPENAI_IMAGE_RATES = { textInput: 500, imageInput: 800, output: 3000 }
+// Used only if a response carries no usage: about one low-quality picture.
+const OPENAI_IMAGE_FALLBACK_CENTS = 2
 
 export function estimateAnthropicCostCents({ model, input_tokens = 0, output_tokens = 0 }) {
   const rates = ANTHROPIC_PRICES[model]
@@ -36,9 +28,13 @@ export function estimateAnthropicCostCents({ model, input_tokens = 0, output_tok
   return Math.max(0, Math.round(cents))
 }
 
-export function estimateTogetherImageCostCents({ model, images = 1 }) {
-  const perImage = TOGETHER_IMAGE_PRICES[model] ?? 0.5
-  return Math.max(0, Math.round(perImage * images))
+/// Cost of one image call from the `usage` object OpenAI returns with it.
+export function estimateOpenAIImageCostCents(usage) {
+  if (!usage?.output_tokens) return OPENAI_IMAGE_FALLBACK_CENTS
+  const image = usage.input_tokens_details?.image_tokens ?? 0
+  const text = Math.max(0, (usage.input_tokens ?? 0) - image)
+  const r = OPENAI_IMAGE_RATES
+  return Math.round((text * r.textInput + image * r.imageInput + usage.output_tokens * r.output) / 1_000_000)
 }
 
 // Fire-and-forget write to usage_log. Never throws — observability must not

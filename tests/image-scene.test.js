@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { isOwnStoredIllustration } from '../api/_imageStore.js'
-import { TEXT_TO_IMAGE_MODEL, textToImageParams } from '../api/_imageModel.js'
+import { DEFAULT_IMAGE_MODEL } from '../api/_imageModel.js'
 import {
   validateScenePayload, fallbackScene, charactersNamedIn, sceneWriterRequest,
   parseScene, writeScene, buildFluxPrompt, rawTextForModeration, moderationChunks, SCENE_MODEL, STYLE,
@@ -316,7 +316,6 @@ describe('POST /api/generate-image', () => {
   beforeEach(() => {
     process.env.OPENAI_API_KEY = 'openai'
     process.env.ANTHROPIC_API_KEY = 'anthropic'
-    process.env.TOGETHER_API_KEY = 'together'
     calls = []
     anthropic = async () => new Response(JSON.stringify({
       content: [{ type: 'text', text: '{"scene":"A smiling president in a suit waves in front of a grand white building."}' }],
@@ -329,7 +328,7 @@ describe('POST /api/generate-image', () => {
       if (u.includes('api.openai.com/v1/moderations')) return new Response(JSON.stringify({ results: [{ flagged: false }] }))
       if (u.includes('/rpc/bump_generation')) return new Response('true')
       if (u.includes('api.anthropic.com')) return anthropic(url, init)
-      if (u.includes('api.together.xyz')) return new Response(JSON.stringify({ data: [{ b64_json: 'AAAA' }] }))
+      if (u.includes('/v1/images/')) return new Response(JSON.stringify({ data: [{ b64_json: 'AAAA' }] }))
       if (u.includes('/rest/v1/usage_log')) return new Response(null, { status: 201 })
       throw new Error(`unexpected fetch ${u}`)
     })
@@ -354,11 +353,9 @@ describe('POST /api/generate-image', () => {
     const res = await post(page)
     expect(res.status).toBe(200)
     expect((await res.json()).image).toBe('https://img.example/p.png')
-    const [flux] = of('api.together.xyz')
-    expect(flux.body.model).toBe(TEXT_TO_IMAGE_MODEL)
-    expect(flux.body.model).not.toBe('black-forest-labs/FLUX.2-dev')
-    // FLUX.2-pro takes no `steps`; dev/flex would get 28.
-    expect(flux.body.steps).toBe(textToImageParams().steps)
+    const [flux] = of('/v1/images/')
+    expect(flux.u).toBe('https://api.openai.com/v1/images/generations')
+    expect(flux.body).toMatchObject({ model: DEFAULT_IMAGE_MODEL, size: '1536x1024', moderation: 'auto', n: 1 })
     expect(flux.body.prompt).toMatch(/^A smiling president in a suit/)
     expect(flux.body.prompt).toContain(STYLE)
     expect(flux.body.prompt).not.toContain('Trump')
@@ -385,7 +382,7 @@ describe('POST /api/generate-image', () => {
     anthropic = async () => new Response('overloaded', { status: 529 })
     const res = await post(page)
     expect(res.status).toBe(200)
-    const [flux] = of('api.together.xyz')
+    const [flux] = of('/v1/images/')
     expect(flux.body.prompt).not.toContain('Trump')
     expect(flux.body.prompt).toContain('Enchanted Forest')
     expect(flux.body.prompt).not.toMatch(/fox/)
@@ -404,7 +401,7 @@ describe('POST /api/generate-image', () => {
     const res = await post(page)
     expect(res.status).toBe(400)
     expect(of('api.anthropic.com')).toHaveLength(0)
-    expect(of('api.together.xyz')).toHaveLength(0)
+    expect(of('/v1/images/')).toHaveLength(0)
     expect(of('bump_generation')).toHaveLength(0)
   })
 
@@ -413,10 +410,10 @@ describe('POST /api/generate-image', () => {
     const res = await post({ ...page, kind: 'edit', instruction: 'mettigli un cappello', sourceImage: 'data:image/png;base64,AAAA' })
     expect(res.status).toBe(503)
     expect((await res.json()).code).toBe('scene_unavailable')
-    expect(of('api.together.xyz')).toHaveLength(0)
+    expect(of('/v1/images/')).toHaveLength(0)
   })
 
-  it('blocks a flagged FINAL prompt with 400 and never calls Together', async () => {
+  it('blocks a flagged FINAL prompt with 400 and never calls the picture model', async () => {
     const base = globalThis.fetch
     globalThis.fetch = vi.fn(async (url, init) => {
       if (String(url).includes('moderations')) {
@@ -429,7 +426,7 @@ describe('POST /api/generate-image', () => {
     const res = await post(page)
     expect(res.status).toBe(400)
     expect(of('moderations')).toHaveLength(2)
-    expect(of('api.together.xyz')).toHaveLength(0)
+    expect(of('/v1/images/')).toHaveLength(0)
   })
 
   it('splits moderation into overlapping chunks that cover everything', () => {
@@ -467,7 +464,7 @@ describe('POST /api/generate-image', () => {
   it('413s a structurally absurd payload with no paid calls', async () => {
     expect((await post({ ...page, characters: Array(51).fill(FOX) })).status).toBe(413)
     expect(of('api.anthropic.com')).toHaveLength(0)
-    expect(of('api.together.xyz')).toHaveLength(0)
+    expect(of('/v1/images/')).toHaveLength(0)
     expect(of('bump_generation')).toHaveLength(0)
   })
 
@@ -478,22 +475,22 @@ describe('POST /api/generate-image', () => {
     expect(res.status).toBe(403)
     expect(of('moderations')).toHaveLength(0)
     expect(of('api.anthropic.com')).toHaveLength(0)
-    expect(of('api.together.xyz')).toHaveLength(0)
+    expect(of('/v1/images/')).toHaveLength(0)
     expect(of('school_bump_image')).toHaveLength(0)
   })
 
-  it('times out a hung Together call with 504', async () => {
+  it('times out a hung picture call with 504', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const base = globalThis.fetch
       globalThis.fetch = vi.fn((url, init) => {
-        if (String(url).includes('api.together.xyz')) {
+        if (String(url).includes('/v1/images/')) {
           return new Promise((_r, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))))
         }
         return base(url, init)
       })
       const p = post({ prompt: 'A fox. no text' })
-      // The Together budget is what's left of the ~23 s request deadline.
+      // The picture budget is what's left of the ~23 s request deadline.
       await vi.advanceTimersByTimeAsync(23_001)
       expect((await p).status).toBe(504)
     } finally {
@@ -504,18 +501,17 @@ describe('POST /api/generate-image', () => {
   it('rejects an invalid structured payload with 400', async () => {
     const res = await post({ kind: 'page', characters: 'nope' })
     expect(res.status).toBe(400)
-    expect(of('api.together.xyz')).toHaveLength(0)
+    expect(of('/v1/images/')).toHaveLength(0)
   })
 
-  it('edit sends kontext-pro the scene-written instruction, not raw prose', async () => {
+  it('edit sends the edits endpoint the scene-written instruction, not raw prose', async () => {
     anthropic = async () => new Response(JSON.stringify({
       content: [{ text: '{"scene":"Add a small red hat on the fox."}' }], usage: { input_tokens: 1, output_tokens: 1 },
     }))
     const res = await post({ ...page, kind: 'edit', instruction: 'mettigli un cappello rosso', sourceImage: 'data:image/png;base64,AAAA' })
     expect(res.status).toBe(200)
-    const [flux] = of('api.together.xyz')
-    expect(flux.body.model).toBe('black-forest-labs/FLUX.1-kontext-pro')
-    expect(flux.body.steps).toBe(12)
+    const [flux] = of('/v1/images/')
+    expect(flux.u).toBe('https://api.openai.com/v1/images/edits')
     expect(flux.body.prompt).toMatch(/^Add a small red hat on the fox\./)
     expect(flux.body.prompt).not.toContain('cappello')
     expect(flux.body.prompt).not.toContain('Trump')
@@ -585,12 +581,12 @@ describe('POST /api/generate-image', () => {
     expect(of('school_refund_image')).toHaveLength(0)
   })
 
-  it('holds back time for the image check: Together is cut off at ~20 s, not 23 s', async () => {
+  it('holds back time for the image check: the drawing is cut off at ~20 s, not 23 s', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const base = globalThis.fetch
       globalThis.fetch = vi.fn((url, init) => {
-        if (String(url).includes('api.together.xyz')) {
+        if (String(url).includes('/v1/images/')) {
           return new Promise((_r, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))))
         }
         return base(url, init)
@@ -606,11 +602,11 @@ describe('POST /api/generate-image', () => {
   const SB = process.env.SUPABASE_URL
   const own = () => `${SB}/storage/v1/object/public/book-illustrations/u1/page-abc123.png`
 
-  it('edit accepts the caller\'s own saved picture URL and hands it to Together as image_url', async () => {
+  it('edit accepts the caller\'s own saved picture URL and hands it to the picture model', async () => {
     const res = await post({ ...page, kind: 'edit', instruction: 'add a hat', sourceImage: own() })
     expect(res.status).toBe(200)
-    const [flux] = of('api.together.xyz')
-    expect(flux.body.image_url).toBe(own())
+    const [flux] = of('/v1/images/')
+    expect(flux.body.images).toEqual([{ image_url: own() }])
   })
 
   it.each([
@@ -628,7 +624,7 @@ describe('POST /api/generate-image', () => {
     const sourceImage = typeof url === 'function' ? url() : url
     const res = await post({ ...page, kind: 'edit', instruction: 'add a hat', sourceImage })
     expect(res.status).toBe(400)
-    expect(of('api.together.xyz')).toHaveLength(0)
+    expect(of('/v1/images/')).toHaveLength(0)
     expect(of('bump_generation')).toHaveLength(0)
   })
 
@@ -641,9 +637,8 @@ describe('POST /api/generate-image', () => {
     const res = await post({ prompt: 'A fox in a forest. no text', style: 'cartoon' })
     expect(res.status).toBe(200)
     expect(of('api.anthropic.com')).toHaveLength(0)
-    const [flux] = of('api.together.xyz')
+    const [flux] = of('/v1/images/')
     expect(flux.body.prompt).toBe('A fox in a forest. no text')
-    expect(flux.body.steps).toBe(textToImageParams().steps)
     expect(textMods()).toHaveLength(1)
     expect(imageMods()).toHaveLength(1)
   })
@@ -663,25 +658,5 @@ describe('isOwnStoredIllustration', () => {
     expect(isOwnStoredIllustration('data:image/png;base64,AA', 'u1', base)).toBe(false)
     expect(isOwnStoredIllustration(good, 'u1', 'http://proj.supabase.co')).toBe(false)
     expect(isOwnStoredIllustration(good, null, base)).toBe(false)
-  })
-})
-
-describe('text-to-image model', () => {
-  it.each(['api/generate-image.js', 'api/generate-avatar.js', 'api/school/student-avatar.js'])('%s uses the shared model and step settings', (f) => {
-    const src = readFileSync(f, 'utf8')
-    expect(src).not.toMatch(/steps:\s*4\b/)
-    expect(src).not.toContain("'black-forest-labs/FLUX.2-dev'")
-    expect(src).toContain('TEXT_TO_IMAGE_MODEL')
-    expect(src).toContain('textToImageParams(')
-  })
-
-  it('is not FLUX.2-dev, which leaves Together serverless on 2027-01-04', () => {
-    expect(TEXT_TO_IMAGE_MODEL).not.toBe('black-forest-labs/FLUX.2-dev')
-  })
-
-  it('sends steps only to models that take them', () => {
-    expect(textToImageParams('black-forest-labs/FLUX.2-pro')).toEqual({})
-    expect(textToImageParams('black-forest-labs/FLUX.2-flex')).toEqual({ steps: 28 })
-    expect(textToImageParams('black-forest-labs/FLUX.2-dev')).toEqual({ steps: 28 })
   })
 })

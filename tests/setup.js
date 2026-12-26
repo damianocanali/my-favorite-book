@@ -6,6 +6,7 @@ process.env.LULU_CLIENT_KEY ??= 'lulu-stub'
 process.env.LULU_CLIENT_SECRET ??= 'lulu-stub-secret'
 process.env.LULU_API_BASE ??= 'https://api.sandbox.lulu.com'
 process.env.LULU_WEBHOOK_SECRET ??= 'lulu-whsec-stub'
+process.env.OPENAI_API_KEY ??= 'openai-stub'
 process.env.TOGETHER_API_KEY ??= 'together-stub'
 
 // vitest runs in the node environment, so there is no localStorage. Stores

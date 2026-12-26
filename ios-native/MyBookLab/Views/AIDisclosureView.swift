@@ -8,9 +8,9 @@
 //   - Anthropic (Claude) reads the story text the child writes: Story Buddy
 //     (api/story-buddy.js) AND the scene writer that describes each picture
 //     (lib/imageScene.js writeScene, called by api/generate-image.js).
-//   - Together AI draws from that written scene description
-//     (api/generate-image.js), and receives the photo only when a parent
-//     uses the photo avatar (api/generate-avatar.js; the photo isn't kept).
+//   - OpenAI draws from that written scene description
+//     (api/generate-image.js). Photo avatars are paused on the server
+//     (api/_imageModel.js), so no photo is sent to anyone.
 //   - OpenAI moderation checks text and finished pictures (api/_aiGuard.js).
 import SwiftUI
 
@@ -46,7 +46,7 @@ struct AIDisclosureView: View {
                     point("text.bubble.fill",
                           AppText("ai_disclosure.story_buddy", defaultValue: "Anthropic (Claude) reads the story text your child writes, to give Story Buddy help and to describe each picture to draw."))
                     point("paintbrush.pointed.fill",
-                          AppText("ai_disclosure.pictures", defaultValue: "Together AI draws the pictures from that written scene description. If you use a photo avatar, the photo you choose is also sent to Together AI to turn it into a cartoon; we don't keep the photo."))
+                          AppText("ai_disclosure.pictures", defaultValue: "OpenAI draws the pictures from that written scene description."))
                     point("checkmark.shield.fill",
                           AppText("ai_disclosure.safety", defaultValue: "OpenAI checks the words and every finished picture for safety."))
                     point("hand.raised.fill",

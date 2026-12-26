@@ -15,16 +15,10 @@ import { handleCors, checkRateLimit } from '../_rateLimit.js'
 import { requireClassOwner, sb, json, isUuid, bumpStudentImage, refundStudentImage } from '../_school.js'
 import { buildAvatarPrompt, isValidFeatures, isValidArtStyle } from '../../lib/avatarPrompt.js'
 import { storeIllustration, isFetchableImage } from '../_imageStore.js'
-import { logUsage, estimateTogetherImageCostCents } from '../_usage.js'
+import { logUsage } from '../_usage.js'
 import { checkImage } from '../_aiGuard.js'
 import { safeDetail } from '../_logSafe.js'
-import { TEXT_TO_IMAGE_MODEL, textToImageParams } from '../_imageModel.js'
-
-const TOGETHER_API_URL = 'https://api.together.xyz/v1/images/generations'
-// Same serverless text-to-image model generate-avatar.js uses for its
-// feature-builder path (contrast its photo-cartoonify path, which this
-// endpoint has no equivalent of — teachers never upload a child's photo).
-const MODEL = TEXT_TO_IMAGE_MODEL
+import { drawPicture, imageKeyConfigured, IMAGE_SERVICE } from '../_imageModel.js'
 
 export default async function handler(req) {
   const cors = handleCors(req)
@@ -45,7 +39,7 @@ export default async function handler(req) {
 
     // Separate buckets: the editor's GET (loading the current avatar to
     // show it, e.g. every time the modal opens) is much more frequent and
-    // much cheaper than a POST (a real Together generation), so it must not
+    // much cheaper than a POST (a real generation), so it must not
     // eat into the same 60/hour budget a burst of creates would need.
     const rateLimitKey = isGet ? `school-avatar-read:${o.auth.userId}` : `school-avatar:${o.auth.userId}`
     const rateLimitMax = isGet ? 300 : 60
@@ -87,48 +81,37 @@ export default async function handler(req) {
       return json(req, 400, { error: 'Invalid avatar features', code: 'bad_request' })
     }
 
-    // Meter BEFORE the Together call: a spent allowance for a generation
+    // Meter BEFORE the paid call: a spent allowance for a generation
     // that then fails to come back is an acceptable tradeoff (same one
     // enforceStudentImageCap already makes); metering after would let a
-    // class burn unlimited Together calls while the allowance check itself
+    // class burn unlimited paid calls while the allowance check itself
     // is slow or retried.
     const meterErr = await bumpStudentImage(studentId, req)
     if (meterErr) return meterErr
 
-    const apiKey = process.env.TOGETHER_API_KEY
-    if (!apiKey) return json(req, 500, { error: 'API key not configured', code: 'upstream' })
+    if (!imageKeyConfigured()) return json(req, 500, { error: 'API key not configured', code: 'upstream' })
 
     // All art styles are allowed for a class account — the school paid for
     // the license, so there's no per-style ownership to check (contrast
     // generate-avatar.js's ownsStyle gate for consumer accounts).
     const prompt = buildAvatarPrompt(features, artStyle || 'cartoon')
 
-    const response = await fetch(TOGETHER_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: MODEL, prompt,
-        // `steps` only for models that take it (FLUX.2-dev/flex: 28).
-        width: 512, height: 512, ...textToImageParams(MODEL), n: 1,
-        response_format: 'b64_json',
-      }),
-    })
-    if (!response.ok) {
-      const detail = await response.text().catch(() => '')
-      console.error('[school/student-avatar] Together error', response.status, safeDetail(detail))
+    const drawn = await drawPicture({ prompt, shape: 'avatar' })
+    if (!drawn.ok) {
+      console.error('[school/student-avatar] picture model error', drawn.status, safeDetail(drawn.detail))
+      if (drawn.blocked) return json(req, 400, { error: "That picture didn't turn out right. Try different choices.", code: 'image_flagged' })
       return json(req, 502, { error: 'Avatar generation failed. Please try again.', code: 'upstream' })
     }
 
-    const data = await response.json()
-    const b64 = data.data?.[0]?.b64_json
+    const { b64 } = drawn
     if (!b64) return json(req, 500, { error: 'No image data returned', code: 'upstream' })
 
     logUsage({
-      service: 'together',
+      service: IMAGE_SERVICE,
       feature: 'school-avatar',
-      model: MODEL,
+      model: drawn.model,
       images: 1,
-      cost_cents: estimateTogetherImageCostCents({ model: MODEL, images: 1 }),
+      cost_cents: drawn.costCents,
     })
 
     // Screen the finished avatar before it is stored (review §7 item 11).

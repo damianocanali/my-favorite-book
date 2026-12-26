@@ -1,17 +1,16 @@
 export const config = { runtime: 'edge' }
 
 import { checkRateLimit, handleCors, withCors } from './_rateLimit.js'
-import { logUsage, estimateTogetherImageCostCents } from './_usage.js'
-import { requireUser, validateSourceImage, moderatePrompt, moderateImage, enforceDailyCap } from './_aiGuard.js'
+import { logUsage } from './_usage.js'
+import { requireUser, validateSourceImage, moderatePrompt, moderateImage, imageFlagged, enforceDailyCap } from './_aiGuard.js'
 import { classifyAttestation, dailyCapFor, hourlyLimitFor } from './_appAttest.js'
 import { storeIllustration } from './_imageStore.js'
 import { rejectStudent } from './_school.js'
 import { priceOf } from '../lib/catalog.js'
 import { ART_STYLE_PROMPTS, buildAvatarPrompt } from '../lib/avatarPrompt.js'
 import { safeDetail } from './_logSafe.js'
-import { TEXT_TO_IMAGE_MODEL, textToImageParams } from './_imageModel.js'
+import { drawPicture, imageKeyConfigured, photoAvatarsEnabled, IMAGE_SERVICE } from './_imageModel.js'
 
-const TOGETHER_API_URL = 'https://api.together.xyz/v1/images/generations'
 const AVATAR_LIMIT = 10 // per hour per IP
 
 export default async function handler(req) {
@@ -58,8 +57,7 @@ export default async function handler(req) {
     )
   }
 
-  const apiKey = process.env.TOGETHER_API_KEY
-  if (!apiKey) {
+  if (!imageKeyConfigured()) {
     return new Response(JSON.stringify({ error: 'API key not configured' }), {
       status: 500, headers: withCors({ 'Content-Type': 'application/json' }, req),
     })
@@ -83,15 +81,21 @@ export default async function handler(req) {
 
     // Two modes:
     //   (a) Photo cartoonify: when sourceImage is present (base64 data URL),
-    //       transform the kid's photo into a cartoon avatar via FLUX Kontext
-    //       image-to-image. The original photo is never persisted — it lives
-    //       only in this request body and Together's transient request cache.
+    //       transform the kid's photo into a cartoon avatar. We never store
+    //       the original photo. OFF by default: see photoAvatarsEnabled().
     //   (b) Text-to-image: original feature-builder flow (skin/hair/clothing
     //       selectors). Requires `features` object.
     const isPhotoMode = Boolean(sourceImage)
     if (!isPhotoMode && !features) {
       return new Response(JSON.stringify({ error: 'features or sourceImage required' }), {
         status: 400, headers: withCors({ 'Content-Type': 'application/json' }, req),
+      })
+    }
+
+    // Refused before any cap or paid call, and the photo goes nowhere.
+    if (isPhotoMode && !photoAvatarsEnabled()) {
+      return new Response(JSON.stringify({ error: 'Photo avatars are paused.', code: 'photo_avatar_off' }), {
+        status: 503, headers: withCors({ 'Content-Type': 'application/json' }, req),
       })
     }
 
@@ -109,52 +113,17 @@ export default async function handler(req) {
     const capErr = await enforceDailyCap(auth.userId, req, dailyCapFor(attest.attested))
     if (capErr) return capErr
 
-    // FLUX.1-kontext-pro is the serverless image-to-image model on Together.
-    // The -dev variant is dedicated/non-serverless and 403s without an
-    // endpoint provisioned. Pro is fine for kid avatars; -max is the
-    // higher-quality / pricier sibling, deferred unless quality demands it.
-    const model = isPhotoMode
-      ? 'black-forest-labs/FLUX.1-kontext-pro'
-      // Text-to-image model lives in api/_imageModel.js; see generate-image.js.
-      : TEXT_TO_IMAGE_MODEL
-
-    const requestBody = isPhotoMode
-      ? {
-          model, prompt,
-          image_url: sourceImage,
-          // 0.0 keeps the photo unchanged; 1.0 ignores the source. ~0.55 keeps
-          // the kid recognizable while applying real cartoon stylization.
-          strength: 0.55,
-          width: 512, height: 512, steps: 12, n: 1,
-          response_format: 'b64_json',
-        }
-      : {
-          model, prompt,
-          // `steps` only for models that take it (FLUX.2-dev/flex: 28).
-          width: 512, height: 512, ...textToImageParams(model), n: 1,
-          response_format: 'b64_json',
-        }
-
-    const response = await fetch(TOGETHER_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(requestBody),
-    })
-
-    if (!response.ok) {
-      const detail = await response.text().catch(() => '')
-      console.error('[generate-avatar] Together error', response.status, safeDetail(detail))
+    const drawn = await drawPicture({ prompt, shape: 'avatar', sourceImage })
+    if (!drawn.ok) {
+      console.error('[generate-avatar] picture model error', drawn.status, safeDetail(drawn.detail))
+      if (drawn.blocked) return imageFlagged(req)
       return new Response(
         JSON.stringify({ error: 'Avatar generation failed. Please try again.' }),
         { status: 502, headers: withCors({ 'Content-Type': 'application/json' }, req) }
       )
     }
 
-    const data = await response.json()
-    const b64 = data.data?.[0]?.b64_json
+    const { b64 } = drawn
     if (!b64) {
       return new Response(JSON.stringify({ error: 'No image data returned' }), {
         status: 500, headers: withCors({ 'Content-Type': 'application/json' }, req),
@@ -162,11 +131,11 @@ export default async function handler(req) {
     }
 
     logUsage({
-      service: 'together',
+      service: IMAGE_SERVICE,
       feature: isPhotoMode ? 'generate_avatar_photo' : 'generate_avatar',
-      model,
+      model: drawn.model,
       images: 1,
-      cost_cents: estimateTogetherImageCostCents({ model, images: 1 }),
+      cost_cents: drawn.costCents,
     })
 
     // Screen the finished avatar before it is stored (review §7 item 11).

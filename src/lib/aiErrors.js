@@ -15,6 +15,8 @@ const BY_CODE = {
   moderation_unavailable: 'errors:ai.try_again',
   // The finished picture failed output moderation and was not kept.
   image_flagged: 'errors:ai.image_flagged',
+  // Photos are not sent to the picture service for now (api/_imageModel.js).
+  photo_avatar_off: 'errors:ai.photo_avatar_off',
   timeout: 'errors:ai.timeout',
   unkind: 'errors:ai.unkind',
   prompt_too_long: 'errors:ai.too_long',

@@ -80,8 +80,8 @@ export function isFetchableImage(value) {
 /**
  * True only for a public URL of an illustration THIS user stored in our
  * bucket: `${SUPABASE_URL}/storage/v1/object/public/book-illustrations/<userId>/<file>.png`.
- * Used to let "tweak" edit a saved picture: the URL is handed to Together
- * as image_url, so anything looser is an SSRF hole. Strict: https, exact
+ * Used to let "tweak" edit a saved picture: the URL is handed to the
+ * image model as image_url, so anything looser is an SSRF hole. Strict: https, exact
  * origin, exact path prefix, the caller's own folder, a plain file name, no
  * query/fragment/credentials, and the string must already be in canonical
  * form (so `..`, `%2e`, backslashes or odd casing can't smuggle a path).
