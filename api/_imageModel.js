@@ -26,6 +26,8 @@ const imageQuality = () => process.env.IMAGE_QUALITY || DEFAULT_IMAGE_QUALITY
 export const imageKeyConfigured = () => Boolean(process.env.OPENAI_API_KEY)
 export const photoAvatarsEnabled = () => process.env.PHOTO_AVATARS === 'on'
 
+const RETRY_WAIT_MS = 700
+
 // Pages keep the 3:2 shape of the old 768x512 pictures; avatars stay square.
 const SIZES = { page: '1536x1024', avatar: '1024x1024' }
 
@@ -39,7 +41,17 @@ const SIZES = { page: '1536x1024', avatar: '1024x1024' }
  *   | {ok: false, status: number, detail: string, blocked: boolean}>}
  *   `blocked`: the model's own safety check refused the request.
  */
-export async function drawPicture({ prompt, shape = 'page', sourceImage, signal }) {
+export async function drawPicture(options) {
+  const first = await drawOnce(options)
+  if (first.ok || first.status < 500) return first
+  // The service hiccuped: ask once more before the child hears about it.
+  // The caller's signal still ends the whole thing on time.
+  await new Promise((r) => setTimeout(r, RETRY_WAIT_MS))
+  if (options.signal?.aborted) return first
+  return drawOnce(options)
+}
+
+async function drawOnce({ prompt, shape = 'page', sourceImage, signal }) {
   const model = imageModel()
   const res = await fetch(sourceImage ? EDITS_URL : GENERATIONS_URL, {
     method: 'POST',

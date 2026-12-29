@@ -174,6 +174,7 @@ export default async function handler(req) {
     } catch (e) {
       if (e?.name !== 'AbortError') throw e
       console.error('[generate-image] picture model timed out')
+      if (isStudent(auth)) await refundStudentImage(auth.appMetadata?.student_id)
       return new Response(
         JSON.stringify({ error: 'Image generation took too long. Please try again.', code: 'timeout' }),
         { status: 504, headers: withCors({ 'Content-Type': 'application/json' }, req) }
@@ -186,8 +187,13 @@ export default async function handler(req) {
       console.error('[generate-image] picture model error', drawn.status, safeDetail(drawn.detail))
       // The model's own safety check said no: ask for different words.
       if (drawn.blocked) return imageFlagged(req)
+      // The picture service is down, which is nobody's fault here: a student
+      // gets the picture back. `scene_unavailable` is a code the released
+      // apps already know, so they say "We couldn't do that just now"
+      // instead of "Something went wrong", with no app update.
+      if (isStudent(auth)) await refundStudentImage(auth.appMetadata?.student_id)
       return new Response(
-        JSON.stringify({ error: 'Image generation failed. Please try again.' }),
+        JSON.stringify({ error: 'Image generation failed. Please try again.', code: 'scene_unavailable' }),
         { status: 502, headers: withCors({ 'Content-Type': 'application/json' }, req) }
       )
     }

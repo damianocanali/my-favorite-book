@@ -573,6 +573,22 @@ describe('POST /api/generate-image', () => {
     expect(of('school_refund_image').map((c) => c.body)).toEqual([{ p_student_id: 's1' }])
   })
 
+  it('when the picture service is down: a kind code, and a student gets the picture back', async () => {
+    const { verifyJwt } = await import('../api/_auth.js')
+    verifyJwt.mockResolvedValueOnce({ ok: true, userId: 'u1', appMetadata: { role: 'student', student_id: 's1' } })
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => {
+      const u = String(url)
+      if (u.includes('/v1/images/')) return new Response('Service unavailable', { status: 503 })
+      if (u.includes('/rpc/school_')) { calls.push({ u, body: JSON.parse(init.body) }); return new Response('true') }
+      return base(url, init)
+    })
+    const res = await post(page)
+    expect(res.status).toBe(502)
+    expect((await res.json()).code).toBe('scene_unavailable')
+    expect(of('school_refund_image').map((c) => c.body)).toEqual([{ p_student_id: 's1' }])
+  })
+
   it('a FLAGGED student picture stays charged (no refund)', async () => {
     const { verifyJwt } = await import('../api/_auth.js')
     verifyJwt.mockResolvedValueOnce({ ok: true, userId: 'u1', appMetadata: { role: 'student', student_id: 's1' } })

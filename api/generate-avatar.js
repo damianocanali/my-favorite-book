@@ -119,7 +119,7 @@ export default async function handler(req) {
       console.error('[generate-avatar] picture model error', drawn.status, safeDetail(drawn.detail))
       if (drawn.blocked) return imageFlagged(req)
       return new Response(
-        JSON.stringify({ error: 'Avatar generation failed. Please try again.' }),
+        JSON.stringify({ error: 'Avatar generation failed. Please try again.', code: 'scene_unavailable' }),
         { status: 502, headers: withCors({ 'Content-Type': 'application/json' }, req) }
       )
     }

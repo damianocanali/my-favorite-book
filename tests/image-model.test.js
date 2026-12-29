@@ -45,6 +45,17 @@ describe('drawPicture', () => {
     expect(sent[0].body).toMatchObject({ model: 'next-model', quality: 'medium' })
   })
 
+  it('asks once more when the service is down, and only then', async () => {
+    const replies = [() => new Response('down', { status: 503 }), reply]
+    reply = () => replies.shift()()
+    expect((await drawPicture({ prompt: 'x' })).ok).toBe(true)
+    expect(sent).toHaveLength(2)
+    sent.length = 0
+    reply = () => new Response('no credit', { status: 429 })
+    expect(await drawPicture({ prompt: 'x' })).toMatchObject({ ok: false, status: 429 })
+    expect(sent).toHaveLength(1)
+  })
+
   it('tells a safety refusal apart from an outage', async () => {
     reply = () => new Response(JSON.stringify({ error: { code: 'moderation_blocked' } }), { status: 400 })
     expect(await drawPicture({ prompt: 'x' })).toMatchObject({ ok: false, status: 400, blocked: true })
