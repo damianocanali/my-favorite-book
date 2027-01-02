@@ -40,9 +40,8 @@
     "third_parties": {
       "title": "Third-Party Services",
       "desc_supabase": "authentication, database, and file storage",
-      "desc_together": "generates illustrations, covers, and cartoon avatars. Receives the illustration prompt, and — for the \"create your hero\" feature — the photo you supply.",
       "desc_anthropic": "powers the Story Buddy assistant. Receives the story text and the child's question.",
-      "desc_openai": "content moderation only. Receives prompts and story text to screen them for unsafe content.",
+      "desc_openai": "generates illustrations, covers, and cartoon avatars from the illustration prompt, and screens prompts, story text, and finished pictures for unsafe content.",
       "desc_stripe": "payment processing for web subscriptions and printed books",
       "desc_apple_iap": "manage subscriptions and coin purchases made in the iOS app",
       "desc_lulu": "our print partner. Receives the book file and the shipping details for printed orders.",

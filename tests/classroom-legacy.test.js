@@ -73,6 +73,12 @@ describe('api/classroom.js', () => {
 describe('api/classroom-submit.js', () => {
   const BOOK = { title: 'My Book', pages: [] }
 
+  // These cover anonymous submits BEFORE the sunset (lib/school/legacy.js).
+  // The real date, 2027-01-01, has passed, so pin one that never does. What
+  // happens after the sunset has its own tests below.
+  beforeEach(() => { process.env.LEGACY_SUBMIT_SUNSET = '2999-01-01T00:00:00Z' })
+  afterEach(() => { delete process.env.LEGACY_SUBMIT_SUNSET })
+
   function submitCall({ token } = {}) {
     return new Request('https://app.test/api/classroom-submit', {
       method: 'POST',

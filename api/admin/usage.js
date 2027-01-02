@@ -40,9 +40,9 @@ async function aggregate(rangeStart) {
 }
 
 function bucket(rows) {
-  const totals = { all: 0, anthropic: 0, together: 0 }
+  const totals = { all: 0, anthropic: 0, together: 0, openai: 0 }
   const byFeature = {}
-  const byDay = {}    // { '2026-04-29': { anthropic: cents, together: cents } }
+  const byDay = {}    // { '2026-04-29': { anthropic: cents, together: cents, openai: cents } }
 
   for (const row of rows) {
     const c = row.cost_cents ?? 0
@@ -52,7 +52,7 @@ function bucket(rows) {
     byFeature[row.feature] = (byFeature[row.feature] ?? 0) + c
 
     const day = row.created_at.slice(0, 10)
-    if (!byDay[day]) byDay[day] = { anthropic: 0, together: 0 }
+    if (!byDay[day]) byDay[day] = { anthropic: 0, together: 0, openai: 0 }
     byDay[day][row.service] = (byDay[day][row.service] ?? 0) + c
   }
 

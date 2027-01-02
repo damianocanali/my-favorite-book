@@ -32,6 +32,8 @@ const COIN_PACKS = [
 
 const REGEN_COIN_COST = 10
 const STYLE_CHANGE_COIN_COST = 5
+// Off with the server's PHOTO_AVATARS (api/_imageModel.js), which has the reason.
+const PHOTO_AVATARS = import.meta.env.VITE_PHOTO_AVATARS === 'on'
 
 // --- Selector component ---
 function OptionRow({ label, options, value, onChange, colorKey }) {
@@ -295,7 +297,7 @@ export default function AvatarPage() {
           {/* Photo cartoonify — alternative to feature-builder generation.
               Uploading a child's photo is a consumer/parental-gate feature;
               a class (student) account never gets this entry point. */}
-          {!isStudent && (
+          {PHOTO_AVATARS && !isStudent && (
             <>
               <button
                 type="button"

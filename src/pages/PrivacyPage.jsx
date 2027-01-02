@@ -12,7 +12,6 @@ const SITE_DOMAIN = 'mybooklab.app'
 const PRIVACY_EMAIL = 'privacy@mybooklab.app'
 const VENDORS = {
   supabase: 'Supabase',
-  together: 'Together AI',
   anthropic: 'Anthropic',
   openai: 'OpenAI',
   stripe: 'Stripe',
@@ -131,9 +130,6 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-5 space-y-1">
               <li>
                 <strong>{VENDORS.supabase}:</strong> {t('legal:privacy.third_parties.desc_supabase')}
-              </li>
-              <li>
-                <strong>{VENDORS.together}:</strong> {t('legal:privacy.third_parties.desc_together')}
               </li>
               <li>
                 <strong>{VENDORS.anthropic}:</strong> {t('legal:privacy.third_parties.desc_anthropic')}

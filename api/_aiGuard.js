@@ -1,6 +1,6 @@
 // Shared guards for the paid AI endpoints (generate-image, generate-avatar,
 // story-buddy). These endpoints spend real money on the operator's
-// Together/Anthropic keys, so every call MUST be authenticated, size-bounded,
+// OpenAI/Anthropic keys, so every call MUST be authenticated, size-bounded,
 // SSRF-safe, and (for free-text prompts) moderated.
 import { verifyJwt } from './_auth.js'
 import { withCors } from './_rateLimit.js'
@@ -223,12 +223,17 @@ export async function checkImage(b64, { timeoutMs = IMAGE_MODERATION_TIMEOUT_MS,
 
 export const IMAGE_FLAGGED_MESSAGE = "That picture didn't turn out right. Try again with different words."
 
+/// The "try different words" answer for a picture that must not be shown.
+export function imageFlagged(req) {
+  return aiError(400, IMAGE_FLAGGED_MESSAGE, req, 'image_flagged')
+}
+
 /// Screens a generated picture and returns the Response to send instead of
 /// it (400 image_flagged, or 503 moderation_unavailable when failing
 /// closed), or null to go ahead and store/return it.
 export async function moderateImage(b64, req, { failClosed = false, timeoutMs } = {}) {
   const verdict = await checkImage(b64, { timeoutMs })
-  if (verdict === 'flagged') return aiError(400, IMAGE_FLAGGED_MESSAGE, req, 'image_flagged')
+  if (verdict === 'flagged') return imageFlagged(req)
   if (verdict === 'unavailable') {
     if (failClosed) return moderationUnavailable(req)
     console.warn('[moderation] image moderation unavailable — allowing (adult account)')

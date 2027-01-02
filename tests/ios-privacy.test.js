@@ -49,7 +49,7 @@ describe('first-use AI disclosure for family accounts (5.1.2(i))', () => {
     const cat = JSON.parse(read('MyBookLab/Localizable.xcstrings')).strings
     const en = (k) => cat[`ai_disclosure.${k}`].localizations.en.stringUnit.value
     expect(en('story_buddy')).toMatch(/Anthropic[\s\S]*story text your child writes[\s\S]*Story Buddy[\s\S]*describe each picture/)
-    expect(en('pictures')).toMatch(/Together AI[\s\S]*scene description[\s\S]*photo avatar[\s\S]*photo/)
+    expect(en('pictures')).toMatch(/OpenAI draws[\s\S]*scene description/)
     expect(en('safety')).toMatch(/OpenAI checks the words and every finished picture/)
     // The source's defaults match the catalog's English.
     const view = read('MyBookLab/Views/AIDisclosureView.swift')

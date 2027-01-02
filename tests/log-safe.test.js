@@ -24,7 +24,7 @@ describe('safeDetail', () => {
     for (const f of ['api/story-buddy.js', 'api/generate-image.js', 'api/generate-avatar.js', 'api/school/student-avatar.js']) {
       const src = readFileSync(f, 'utf8')
       expect(src, f).not.toMatch(/detail\.slice\(0, 500\)/)
-      expect(src, f).toContain('safeDetail(detail)')
+      expect(src, f).toMatch(/safeDetail\((drawn\.)?detail\)/)
     }
   })
 })

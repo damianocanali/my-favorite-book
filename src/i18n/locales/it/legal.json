@@ -40,9 +40,8 @@
     "third_parties": {
       "title": "Servizi di terze parti",
       "desc_supabase": "autenticazione, database e archiviazione dei file",
-      "desc_together": "genera illustrazioni, copertine e avatar in stile cartone animato. Riceve il prompt dell'illustrazione e, per la funzione \"crea il tuo eroe\", la foto che fornisci.",
       "desc_anthropic": "fa funzionare l'assistente Story Buddy. Riceve il testo della storia e la domanda del bambino.",
-      "desc_openai": "solo moderazione dei contenuti. Riceve i prompt e il testo della storia per controllare che non contengano contenuti inadatti.",
+      "desc_openai": "genera illustrazioni, copertine e avatar in stile cartone animato a partire dal prompt dell'illustrazione, e controlla che prompt, testo della storia e immagini finite non contengano contenuti inadatti.",
       "desc_stripe": "gestione dei pagamenti per gli abbonamenti sul web e i libri stampati",
       "desc_apple_iap": "gestione degli abbonamenti e degli acquisti di monete effettuati nell'app iOS",
       "desc_lulu": "il nostro partner di stampa. Riceve il file del libro e i dati di spedizione per gli ordini stampati.",
